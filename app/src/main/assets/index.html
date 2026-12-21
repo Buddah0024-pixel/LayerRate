@@ -146,7 +146,7 @@
                     <i class="ph-bold ph-Sliders-horizontal text-bambu-500"></i>
                     1. Select Pricing Mode
                 </span>
-                <span id="preset-status-hint" class="text-xs text-zinc-500 dark:text-zinc-400">Standard 2.0x multiplier + labor</span>
+                <span id="preset-status-hint" class="text-xs text-zinc-500 dark:text-zinc-400">Small Business 2.75x multiplier + labor</span>
             </div>
             <div class="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
                 <!-- Friend / At-Cost -->
@@ -300,7 +300,7 @@
                                 </div>
                             </div>
                             <div class="relative flex items-baseline">
-                                <input type="number" id="input-labor-mins" value="20" min="0" step="1" oninput="calculateAll()"
+                                <input type="number" id="input-labor-mins" value="30" min="0" step="1" oninput="calculateAll()"
                                     class="w-full bg-transparent font-mono text-2xl font-bold text-zinc-900 dark:text-white focus:outline-none">
                                 <span class="font-mono text-sm font-semibold text-zinc-400 ml-2">mins</span>
                             </div>
@@ -369,13 +369,13 @@
                                 <div class="flex items-center gap-2">
                                     <span id="display-markup-pct" class="text-xs font-mono px-2 py-1 rounded bg-bambu-500/15 text-bambu-600 dark:text-bambu-400 font-semibold">+100% Markup</span>
                                     <div class="flex items-center bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg px-2.5 py-1">
-                                        <input type="number" id="input-multiplier" value="2.0" min="1.0" max="6.0" step="0.05" oninput="syncMultiplierFromInput()"
+                                        <input type="number" id="input-multiplier" value="2.75" min="1.0" max="6.0" step="0.05" oninput="syncMultiplierFromInput()"
                                             class="w-12 bg-transparent font-mono text-sm font-bold text-right focus:outline-none text-bambu-500">
                                         <span class="font-mono text-xs text-zinc-400 ml-0.5">x</span>
                                     </div>
                                 </div>
                             </div>
-                            <input type="range" id="slider-multiplier" min="1.0" max="4.0" step="0.05" value="2.0" oninput="syncMultiplierFromSlider()" class="w-full my-2">
+                            <input type="range" id="slider-multiplier" min="1.0" max="4.0" step="0.05" value="2.75" oninput="syncMultiplierFromSlider()" class="w-full my-2">
                             <div class="flex justify-between text-[11px] font-mono text-zinc-400">
                                 <span>1.0x (At-Cost)</span>
                                 <span>2.0x (Standard)</span>
@@ -452,7 +452,7 @@
                                     <i class="ph-bold ph-shield-warning text-prusa-500 text-sm" title="Covers occasional failed prints and wasted filament"></i>
                                 </div>
                                 <div class="flex items-baseline mt-1">
-                                    <input type="number" id="input-failure-rate" value="10" min="0" max="100" step="1" oninput="calculateAll()"
+                                    <input type="number" id="input-failure-rate" value="12" min="0" max="100" step="1" oninput="calculateAll()"
                                         class="w-full bg-transparent font-mono text-xl font-bold focus:outline-none">
                                     <span class="font-mono text-sm text-zinc-400 ml-1">%</span>
                                 </div>
@@ -733,7 +733,9 @@
 
     <script>
         // --- State & Preset Configurations ---
-        let currentPreset = 'standard';
+        const DEFAULT_PRICING_PRESET = 'smallbusiness';
+        const DEFAULT_LABOR_MINUTES = 30;
+        let currentPreset = DEFAULT_PRICING_PRESET;
         let latestCalculation = {};
         const STORAGE_KEY = 'layerrate_saved_quotes_v1';
         const ARCHIVE_KEY = 'layerrate_archived_quotes_v1';
@@ -773,8 +775,8 @@
 
         // --- Initialization ---
         window.addEventListener('DOMContentLoaded', () => {
-            highlightActivePreset('standard');
-            calculateAll();
+            document.getElementById('input-labor-mins').value = DEFAULT_LABOR_MINUTES;
+            applyPricingPreset(DEFAULT_PRICING_PRESET);
             renderSavedQuotes();
         });
 
@@ -1165,7 +1167,7 @@
             document.getElementById('input-days').value = 0;
             document.getElementById('input-hours').value = 4;
             document.getElementById('input-minutes').value = 30;
-            document.getElementById('input-labor-mins').value = 20;
+            document.getElementById('input-labor-mins').value = DEFAULT_LABOR_MINUTES;
             document.getElementById('input-hardware').value = '0.00';
             document.getElementById('input-qty').value = 1;
             document.getElementById('input-spool-cost').value = 20;
@@ -1175,8 +1177,8 @@
             applyBambuPrice();
             document.getElementById('input-machine-rate').value = '0.25';
             document.getElementById('toggle-round').checked = true;
-            applyPricingPreset('standard');
-            showToast('Reset to standard shop defaults', 'info');
+            applyPricingPreset(DEFAULT_PRICING_PRESET);
+            showToast('Reset to Small Business shop defaults', 'info');
         }
 
         // --- Clipboard Actions (Client Quote vs. Internal Breakdown) ---

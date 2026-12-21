@@ -19,6 +19,14 @@ public class MainActivity extends Activity {
   private static final int PHOTO_REQUEST = 4242;
   @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
     super.onActivityResult(requestCode,resultCode,data);
+    if(requestCode == SCAN_CAMERA || requestCode == SCAN_GALLERY) {
+      if(resultCode != RESULT_OK) {finishScanFile();scanBusy=false;return;}
+      Uri selected = requestCode==SCAN_CAMERA && scanFile!=null
+        ? androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".scanfiles",scanFile)
+        : data!=null ? data.getData() : null;
+      recognizeSlicerImage(selected);
+      return;
+    }
     if(requestCode != PHOTO_REQUEST || photoCallback == null) return;
     Uri[] results = null;
     if(resultCode == RESULT_OK) {
@@ -30,6 +38,145 @@ public class MainActivity extends Activity {
     cameraPhotoUri = null;
   }
 
+
+  public static class ScanFileProvider extends androidx.core.content.FileProvider {}
+  private static final int SCAN_CAMERA = 4243, SCAN_GALLERY = 4244;
+  private File scanFile;
+  private boolean scanBusy;
+  private boolean pageReady;
+  private JSONObject pendingScan;
+  private void chooseSlicerScan() {
+    if (scanBusy) return;
+    new AlertDialog.Builder(this).setTitle("Scan slicer preview")
+      .setMessage("Photograph the slicing results panel so the total grams and total print time are readable.")
+      .setPositiveButton("Camera", (dialog, which) -> openSlicerCamera())
+      .setNeutralButton("Gallery", (dialog, which) -> openSlicerGallery())
+      .setNegativeButton("Cancel", null).show();
+  }
+  private void openSlicerCamera() {
+    try {
+      File dir = new File(getCacheDir(), "slicer-scans");
+      if (!dir.exists() && !dir.mkdirs()) throw new IOException("Cannot create scan folder");
+      // Remove abandoned temporary camera images from earlier sessions.
+      File[] old = dir.listFiles();
+      if (old != null) for (File f : old) if (f.lastModified() < System.currentTimeMillis()-86400000L) f.delete();
+      scanFile = File.createTempFile("preview-", ".jpg", dir);
+      Uri uri = androidx.core.content.FileProvider.getUriForFile(this, getPackageName()+".scanfiles", scanFile);
+      Intent camera = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+      camera.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri);
+      camera.setClipData(ClipData.newRawUri("Slicer preview", uri));
+      camera.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+      scanBusy = true;
+      startActivityForResult(camera, SCAN_CAMERA);
+    } catch (Exception e) {
+      finishScanFile();
+      scanBusy = false;
+      scanError("Camera could not be opened. Try Gallery instead.");
+    }
+  }
+  private void openSlicerGallery() {
+    try {
+      Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+      pick.addCategory(Intent.CATEGORY_OPENABLE);
+      pick.setType("image/*");
+      scanBusy = true;
+      startActivityForResult(pick, SCAN_GALLERY);
+    } catch (Exception e) {
+      scanBusy = false;
+      scanError("No image picker is available.");
+    }
+  }
+  private void finishScanFile() {
+    if (scanFile != null) {
+      try {
+        Uri uri = androidx.core.content.FileProvider.getUriForFile(this, getPackageName()+".scanfiles", scanFile);
+        revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+      } catch (Exception ignored) {}
+      scanFile.delete();
+      scanFile = null;
+    }
+  }
+  private void scanError(String message) {
+    if (!isFinishing() && !isDestroyed()) new AlertDialog.Builder(this)
+      .setTitle("Scan slicer preview").setMessage(message).setPositiveButton("OK",null).show();
+  }
+  private void recognizeSlicerImage(Uri uri) {
+    if (uri == null) {
+      finishScanFile();
+      scanBusy=false;
+      scanError("No image was captured. Try again.");
+      return;
+    }
+    scanBusy=true;
+    final ProgressDialog progress = new ProgressDialog(this);
+    progress.setMessage("Reading slicer preview…");
+    progress.setCancelable(false);
+    progress.show();
+    new Thread(() -> {
+      com.google.mlkit.vision.text.TextRecognizer reader = null;
+      try {
+        com.google.mlkit.vision.common.InputImage input;
+        if (Build.VERSION.SDK_INT >= 28) {
+          android.graphics.Bitmap bitmap = android.graphics.ImageDecoder.decodeBitmap(
+            android.graphics.ImageDecoder.createSource(getContentResolver(), uri),
+            (decoder, info, source) -> {
+              decoder.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+              int w=info.getSize().getWidth(), h=info.getSize().getHeight();
+              float scale=Math.min(1f,4096f/Math.max(w,h));
+              if(scale<1f) decoder.setTargetSize(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)));
+            });
+          input = com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap,0);
+        } else {
+          input = com.google.mlkit.vision.common.InputImage.fromFilePath(this,uri);
+        }
+        reader = com.google.mlkit.vision.text.TextRecognition.getClient(
+          com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+        com.google.mlkit.vision.text.Text result = com.google.android.gms.tasks.Tasks.await(reader.process(input));
+        JSONObject payload = new JSONObject();
+        payload.put("text",result.getText());
+        org.json.JSONArray elements = new org.json.JSONArray();
+        for(com.google.mlkit.vision.text.Text.TextBlock block:result.getTextBlocks()) {
+          for(com.google.mlkit.vision.text.Text.Line line:block.getLines()) {
+            for(com.google.mlkit.vision.text.Text.Element el:line.getElements()) {
+              android.graphics.Rect box=el.getBoundingBox();
+              if(box==null) continue;
+              JSONObject item=new JSONObject();
+              item.put("t",el.getText()); item.put("x",box.left); item.put("y",box.top);
+              item.put("r",box.right); item.put("b",box.bottom);
+              elements.put(item);
+            }
+          }
+        }
+        payload.put("elements",elements);
+        runOnUiThread(() -> {
+          if (!isDestroyed()) progress.dismiss();
+          finishScanFile(); scanBusy=false;
+          if (isFinishing() || isDestroyed()) return;
+          if (result.getText().trim().isEmpty()) scanError("No readable text found. Take a closer, sharper picture of the results panel.");
+          else { pendingScan=payload; deliverScan(); }
+        });
+      } catch(Exception e) {
+        runOnUiThread(() -> {
+          if (!isDestroyed()) progress.dismiss();
+          finishScanFile(); scanBusy=false;
+          scanError("Could not read this image. Try a closer photo or screenshot.");
+        });
+      } finally {
+        if(reader!=null) reader.close();
+      }
+    }).start();
+  }
+  private void deliverScan() {
+    if (!pageReady || pendingScan==null || web==null) return;
+    String safe = JSONObject.quote(pendingScan.toString());
+    web.evaluateJavascript("window.reviewSlicerScan(JSON.parse("+safe+"))",null);
+    pendingScan=null;
+  }
+  @Override protected void onSaveInstanceState(Bundle out) {
+    super.onSaveInstanceState(out);
+    if(scanFile!=null) out.putString("slicerScanFile",scanFile.getAbsolutePath());
+    if(pendingScan!=null) out.putString("slicerScanResult",pendingScan.toString());
+  }
 
   String pendingUrl;
   boolean updateAvailable = false;
@@ -48,7 +195,14 @@ public class MainActivity extends Activity {
     checkUpdates(false);
   }
   @Override public void onCreate(Bundle b) {
-    super.onCreate(b);if (Build.VERSION.SDK_INT >= 35) {
+    super.onCreate(b);
+    if(b!=null) {
+      String path=b.getString("slicerScanFile");
+      if(path!=null) scanFile=new File(path);
+      String saved=b.getString("slicerScanResult");
+      if(saved!=null) try {pendingScan=new JSONObject(saved);} catch(Exception ignored) {}
+    }
+    if (Build.VERSION.SDK_INT >= 35) {
     getWindow().setStatusBarContrastEnforced(false);
     getWindow().setNavigationBarContrastEnforced(false);
 }
@@ -91,9 +245,14 @@ getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
     web.setWebViewClient(new WebViewClient() {
       @Override public void onPageFinished(WebView view, String url) {
         showUpdateStatus(updateAvailable);
+        pageReady=true;
+        deliverScan();
       }
     });
-    web.addJavascriptInterface(new Object() { @JavascriptInterface public void checkForUpdates() { runOnUiThread(() -> checkUpdates(true)); } }, "LayerRateAndroid");
+    web.addJavascriptInterface(new Object() {
+      @JavascriptInterface public void checkForUpdates() { runOnUiThread(() -> checkUpdates(true)); }
+      @JavascriptInterface public void scanSlicerPreview() { runOnUiThread(() -> chooseSlicerScan()); }
+    }, "LayerRateAndroid");
     web.loadUrl("file:///android_asset/index.html");
     setContentView(web);
     checkUpdates(false);

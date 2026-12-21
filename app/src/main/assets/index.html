@@ -10,6 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+    <script src="slicer-scan.js"></script>
     <!-- Phosphor Icons -->
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
 
@@ -230,6 +231,9 @@
                         </div>
                     </div>
 
+                    <button type="button" onclick="startSlicerScan()" class="w-full mb-4 flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-bold text-sm border border-bambu-500/50 bg-bambu-500/10 text-bambu-600 dark:text-bambu-400 hover:bg-bambu-500/20 transition">
+                        <i class="ph-bold ph-camera text-lg"></i> Scan Slicer Preview
+                    </button>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
                         <!-- Filament Weight (Grams) -->
                         <div class="bg-zinc-50 dark:bg-carbon-950/60 p-4 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 focus-within:border-bambu-500 dark:focus-within:border-bambu-500 transition">
@@ -244,7 +248,7 @@
                                 </div>
                             </div>
                             <div class="relative flex items-baseline">
-                                <input type="number" id="input-grams" value="120" min="0" step="1" oninput="calculateAll()"
+                                <input type="number" id="input-grams" value="120" min="0" step="any" oninput="calculateAll()"
                                     class="w-full bg-transparent font-mono text-3xl font-bold text-zinc-900 dark:text-white focus:outline-none">
                                 <span class="font-mono text-sm font-semibold text-zinc-400 ml-2">grams</span>
                             </div>
@@ -672,6 +676,39 @@
 
     </main>
 
+    <!-- Review OCR before changing pricing fields -->
+    <div id="scan-review-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="scan-review-title">
+      <div class="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white rounded-2xl p-5 w-full max-w-sm shadow-xl overflow-y-auto" style="max-height:90vh">
+        <h2 id="scan-review-title" class="text-lg font-bold mb-1">Review Slicer Scan</h2>
+        <p id="scan-review-status" class="text-xs text-zinc-500 dark:text-zinc-400 mb-4"></p>
+        <label class="flex items-center gap-2 font-semibold text-sm mb-1"><input id="scan-use-grams" type="checkbox" class="accent-bambu-500"> Fill total filament (g)</label>
+        <input id="scan-grams" type="number" min="0.001" step="any" aria-label="Scanned total filament in grams" oninput="document.getElementById('scan-use-grams').checked=!!this.value" class="w-full rounded-lg p-2.5 bg-zinc-100 dark:bg-zinc-800 border border-zinc-400 dark:border-zinc-700 mb-3" placeholder="Not detected">
+        <label class="flex items-center gap-2 font-semibold text-sm mb-1"><input id="scan-use-time" type="checkbox" class="accent-bambu-500"> Fill total print time</label>
+        <div class="grid grid-cols-3 gap-2 mb-3">
+          <label class="text-xs">Days<input id="scan-days" type="number" min="0" step="1" class="w-full rounded-lg p-2 bg-zinc-100 dark:bg-zinc-800" oninput="enableScanTime()"></label>
+          <label class="text-xs">Hours<input id="scan-hours" type="number" min="0" step="1" class="w-full rounded-lg p-2 bg-zinc-100 dark:bg-zinc-800" oninput="enableScanTime()"></label>
+          <label class="text-xs">Minutes<input id="scan-minutes" type="number" min="0" step="1" class="w-full rounded-lg p-2 bg-zinc-100 dark:bg-zinc-800" oninput="enableScanTime()"></label>
+        </div>
+        <label class="text-xs font-semibold block mb-1" for="scan-plate-count">Identical items on scanned plate</label>
+        <input id="scan-plate-count" type="number" min="1" step="1" value="1" class="w-full rounded-lg p-2 bg-zinc-100 dark:bg-zinc-800">
+        <p id="scan-quantity-note" class="text-xs text-zinc-500 dark:text-zinc-400 mt-1 mb-3"></p>
+        <div id="scan-mixed-note" class="hidden rounded-lg bg-amber-500/10 p-2 mb-3 text-xs">
+          Mixed filament pricing needs grams per nozzle. To import total grams, explicitly switch to one spool price; otherwise uncheck filament and enter each nozzle's grams manually.
+          <label class="flex items-center gap-2 mt-2 font-semibold"><input id="scan-use-single" type="checkbox"> Use one spool price for this scan</label>
+        </div>
+        <details class="text-xs mb-3 text-zinc-500 dark:text-zinc-400">
+          <summary>Read detected text</summary>
+          <pre id="scan-raw-text" class="whitespace-pre-wrap break-words max-h-32 overflow-y-auto mt-2"></pre>
+        </details>
+        <p id="scan-review-error" role="alert" class="text-xs text-red-500 mb-2"></p>
+        <div class="flex gap-2 justify-end">
+          <button type="button" onclick="closeSlicerScan()" class="px-3 py-2 rounded-lg bg-zinc-200 dark:bg-zinc-700">Cancel</button>
+          <button type="button" onclick="closeSlicerScan();startSlicerScan()" class="px-3 py-2 rounded-lg bg-zinc-200 dark:bg-zinc-700">Retry</button>
+          <button type="button" onclick="applySlicerScan()" class="px-3 py-2 rounded-lg bg-bambu-500 text-white font-bold">Fill Specs</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Native in-app save dialog: avoids unsupported WebView window.prompt -->
     <div id="save-print-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
       <div class="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white rounded-2xl p-5 w-full max-w-sm shadow-xl">
@@ -906,6 +943,71 @@
             document.getElementById('custom-badge-mult').textContent = `${mult.toFixed(1)}x`;
             highlightActivePreset('custom');
         }
+
+        function startSlicerScan() {
+            if(window.LayerRateAndroid && typeof window.LayerRateAndroid.scanSlicerPreview==='function') {
+                window.LayerRateAndroid.scanSlicerPreview();
+            } else {
+                showToast('Slicer scanning is available in the updated Android app.','info');
+            }
+        }
+        function scanEl(id) {return document.getElementById(id);}
+        function enableScanTime() {scanEl('scan-use-time').checked=true;}
+        function reviewSlicerScan(payload) {
+            const result=LayerRateScan.parse(payload);
+            scanEl('scan-grams').value=result.grams===null?'':Math.round(result.grams*1000)/1000;
+            scanEl('scan-use-grams').checked=result.grams!==null;
+            scanEl('scan-days').value=result.minutes===null?'':Math.floor(result.minutes/1440);
+            scanEl('scan-hours').value=result.minutes===null?'':Math.floor(result.minutes%1440/60);
+            scanEl('scan-minutes').value=result.minutes===null?'':result.minutes%60;
+            scanEl('scan-use-time').checked=result.minutes!==null;
+            scanEl('scan-review-status').textContent=result.grams!==null&&result.minutes!==null
+                ? 'Check the detected totals against the slicer photo before filling.'
+                : 'Some totals could not be read. Enter the missing values or leave them unchecked to keep your existing inputs.';
+            scanEl('scan-plate-count').value=1;
+            const qty=Math.max(1,parseInt(scanEl('input-qty').value)||1);
+            scanEl('scan-quantity-note').textContent='LayerRate prices per item. Plate totals will be divided by this count; your quote quantity ('+qty+') stays unchanged.';
+            scanEl('scan-mixed-note').classList.toggle('hidden',scanEl('same-filament-all').value!=='no');
+            scanEl('scan-use-single').checked=false;
+            scanEl('scan-raw-text').textContent=payload.text||'';
+            scanEl('scan-review-error').textContent='';
+            scanEl('scan-review-modal').classList.remove('hidden');
+        }
+        function closeSlicerScan() {
+            scanEl('scan-review-modal').classList.add('hidden');
+            scanEl('scan-raw-text').textContent='';
+        }
+        function applySlicerScan() {
+            const useGrams=scanEl('scan-use-grams').checked, useTime=scanEl('scan-use-time').checked;
+            const error=msg=>scanEl('scan-review-error').textContent=msg;
+            if(!useGrams&&!useTime) return error('Select at least one value to fill.');
+            const copies=Number(scanEl('scan-plate-count').value);
+            if(!Number.isSafeInteger(copies)||copies<1||copies>10000) return error('Enter a valid number of identical items on the plate.');
+            const grams=Number(scanEl('scan-grams').value);
+            const mixed=scanEl('same-filament-all').value==='no';
+            if(useGrams && (!Number.isFinite(grams)||grams<=0||grams>1000000)) return error('Enter a valid total filament weight.');
+            if(useGrams && mixed && !scanEl('scan-use-single').checked) return error('Confirm one spool price or uncheck total filament to keep mixed pricing.');
+            const vals=['scan-days','scan-hours','scan-minutes'].map(id=>Number(scanEl(id).value));
+            const time=vals[0]*1440+vals[1]*60+vals[2];
+            if(useTime && (vals.some(v=>!Number.isSafeInteger(v)||v<0)||time<=0||time>525600)) return error('Enter a valid total print time.');
+            if(useGrams) {
+                scanEl('input-grams').value=Math.max(0.001,Math.round(grams/copies*1000)/1000);
+                if(mixed) {
+                    scanEl('same-filament-all').value='yes';
+                    toggleNozzleMaterials();
+                }
+            }
+            if(useTime) {
+                const perUnit=Math.ceil(time/copies);
+                scanEl('input-days').value=Math.floor(perUnit/1440);
+                scanEl('input-hours').value=Math.floor(perUnit%1440/60);
+                scanEl('input-minutes').value=perUnit%60;
+            }
+            calculateAll();
+            closeSlicerScan();
+            showToast('Slicer specs filled. Check your updated quote.','success');
+        }
+
 
         // --- Core Pricing Calculation Engine ---
         function calculateAll() {

@@ -1,0 +1,18 @@
+const assert = require('node:assert/strict');
+const {parse,minutes} = require('../app/src/main/assets/slicer-scan.js');
+const check=(text,grams,m)=>assert.deepEqual(parse({text}),{grams,minutes:m},text);
+check('Total Estimation\nTotal Filament: 47.85 m / 145.01 g\nModel Filament: 80.42 g\nPrepare time: 7m20s\nModel printing time: 6h19m\nTotal time: 6h26m',145.01,386);
+check('Filament Model Support Total\n1 26.54 m 12.33 m 38.87 m\n80.43 g 37.37 g 117.80 g\nFilament change times: 0\nCost: 2.94\nTime Estimation\nPrepare time: 7m20s\nModel printing time: 4h25m\nTotal time: 4h32m',117.8,272);
+check('Filament Model Flushed Tower Total\n1 20g 4g 1g 25g\n2 7g 4g 2g 13g\nTotal 27g 8g 3g 38g\nTotal time: 1d 3h 2m',38,1622);
+check('Filament Model Flushed Tower Total\n1 20g 4g 1g 25g\n2 7g 4g 2g 13g\nCost: 2\nTotal time: 20m',38,20);
+check('Total filament:\n1.2 kg\nTotal time:\n1h 19m 15s',1200,80);
+check('Model filament: 80g\nPrepare time: 5m\nModel printing time: 4h30m',null,null);
+check('Total filament 22g\nTotal filament 44g\nTotal time 2h\nTotal time 3h',null,null);
+check('Total 32.5g\nEstimated printing time: 2h 5m',32.5,125);
+check('Filament Model Total\n1 40g\nTotal time 10m',null,10);
+check('Total Filament: 0,24 kg\nTotal time: 02:12:30',240,133);
+check('Total time: 1h\nModel printing time: 59m\nCost $4.25',null,60);
+assert.equal(minutes('2:30'),null);
+const elements = [{t:'Total',x:0,y:0,r:25,b:12},{t:'time:',x:30,y:0,r:55,b:12},{t:'5h30m',x:70,y:1,r:110,b:13},{t:'Total',x:0,y:20,r:25,b:32},{t:'Filament:',x:30,y:20,r:75,b:32},{t:'48.39 g',x:85,y:21,r:125,b:33}];
+assert.deepEqual(parse({text:'Total\nTotal\ntime:\nFilament:\n5h30m\n48.39 g',elements}),{grams:48.39,minutes:330});
+console.log('All slicer scan parser cases passed');
